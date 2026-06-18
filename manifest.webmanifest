@@ -1,0 +1,15 @@
+{
+  "name": "CNAS评审员复习",
+  "short_name": "CNAS复习",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f7f4",
+  "theme_color": "#0f4c5c",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
