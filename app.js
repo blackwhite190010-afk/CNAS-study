@@ -16,6 +16,11 @@ const storage = (() => {
     };
   }
 })();
+const dataVersion = String(data.questionBankVersion || data.generatedAt || "unknown");
+if (storage.getItem("cnas.dataVersion") !== dataVersion) {
+  storage.removeItem("cnas.answers");
+  storage.setItem("cnas.dataVersion", dataVersion);
+}
 const state = {
   view: "today",
   currentDay: Number(storage.getItem("cnas.currentDay") || "1"),
@@ -143,6 +148,12 @@ function renderToday() {
           <p class="eyebrow">Day ${d.day}｜第${d.week}周：${escapeHtml(d.weekTitle)}</p>
           <h2>${escapeHtml(d.title)}</h2>
           <p>${escapeHtml(d.goal)}</p>
+          <div class="meta-row">
+            <span class="meta-chip gold">${escapeHtml(d.predictionLevel || "B 高频")}</span>
+            <span class="meta-chip">${escapeHtml(data.questionBankVersion || "题库")}</span>
+          </div>
+          <h3>今日必背</h3>
+          ${list(d.memoryPoints || [])}
           <h3>复习重点</h3>
           ${list(d.keyPoints)}
           <h3>今日任务</h3>
@@ -194,7 +205,7 @@ function renderQuestionPreview(d) {
   return `
     <article class="card">
       <h3>题目清单</h3>
-      ${qs.map(q => `<div class="dense-card"><strong>${q.id}｜${escapeHtml(q.type)}｜${escapeHtml(q.module)}</strong><p>${escapeHtml(q.stem)}</p><p class="muted">来源：${escapeHtml(q.source)}</p></div>`).join("")}
+      ${qs.map(q => `<div class="dense-card"><strong>${q.id}｜${escapeHtml(q.type)}｜${escapeHtml(q.priority || "")}</strong><p>${escapeHtml(q.stem)}</p><p class="muted">来源：${escapeHtml(q.source)}</p></div>`).join("")}
       ${generated.map(q => `<div class="dense-card"><strong>${q.id}｜${escapeHtml(q.type)}</strong><p>${escapeHtml(q.stem)}</p><p class="muted">来源：${escapeHtml(q.source)}</p></div>`).join("")}
     </article>
   `;
@@ -202,15 +213,41 @@ function renderQuestionPreview(d) {
 
 function renderPlan() {
   const completed = state.completed;
+  let planMode = "days";
   $("#view-plan").innerHTML = `
     <div class="card">
-      <h2>70天每日计划</h2>
+      <div class="segmented" aria-label="复习内容">
+        <button class="is-active" data-plan-mode="days">70天计划</button>
+        <button data-plan-mode="focus">高概率考点</button>
+      </div>
       <input class="search" id="planSearch" type="search" placeholder="搜索：CL01、校准、化学、报告、不符合项..." />
     </div>
     <div class="plan-grid" id="planGrid"></div>
   `;
   const draw = () => {
     const keyword = $("#planSearch").value.trim().toLowerCase();
+    if (planMode === "focus") {
+      const rows = (data.focusTopics || []).filter(item => {
+        const text = [item.module, item.topic, item.priority, item.core, item.numberTrigger, item.boundary, item.evidence, item.trap, item.source].join(" ").toLowerCase();
+        return !keyword || text.includes(keyword);
+      });
+      $("#planGrid").innerHTML = rows.map(item => `
+        <article class="dense-card focus-item">
+          <div class="meta-row">
+            <span class="meta-chip ${item.priority === "A 必背" ? "gold" : ""}">${escapeHtml(item.priority)}</span>
+            <span class="eyebrow">${escapeHtml(item.module)}</span>
+          </div>
+          <h3>${escapeHtml(item.topic)}</h3>
+          <p><strong>必背：</strong>${escapeHtml(item.core)}</p>
+          ${item.numberTrigger ? `<p><strong>数字/触发：</strong>${escapeHtml(item.numberTrigger)}</p>` : ""}
+          ${item.boundary ? `<p><strong>条件与边界：</strong>${escapeHtml(item.boundary)}</p>` : ""}
+          ${item.evidence ? `<p><strong>现场证据：</strong>${escapeHtml(item.evidence)}</p>` : ""}
+          <p><strong>常见陷阱：</strong>${escapeHtml(item.trap)}</p>
+          <p class="muted">来源：${escapeHtml(item.source)}</p>
+        </article>
+      `).join("") || `<div class="empty">没有匹配的考点。</div>`;
+      return;
+    }
     const rows = data.days.filter(d => {
       const text = [d.title, d.weekTitle, d.goal, ...(d.sources || []), ...(d.keyPoints || [])].join(" ").toLowerCase();
       return !keyword || text.includes(keyword);
@@ -233,6 +270,11 @@ function renderPlan() {
       switchView("today");
     }));
   };
+  $$("[data-plan-mode]", $("#view-plan")).forEach(button => button.addEventListener("click", () => {
+    planMode = button.dataset.planMode;
+    $$("[data-plan-mode]", $("#view-plan")).forEach(item => item.classList.toggle("is-active", item === button));
+    draw();
+  }));
   $("#planSearch").addEventListener("input", draw);
   draw();
 }
@@ -251,7 +293,7 @@ function renderQuiz() {
       </div>
       <p class="eyebrow">Day ${d.day}｜${escapeHtml(d.title)}</p>
       <h2>今日练习</h2>
-      <p class="muted">客观题会自动判定；案例题先自己写，再显示参考要点。</p>
+      <p class="muted">客观题和填空题会自动判定；条款定位与案例题先自己写，再显示参考要点。</p>
     </div>
     <div id="quizList">${quizQuestions.map(renderQuestion).join("")}</div>
   `;
@@ -271,18 +313,30 @@ function renderQuiz() {
 function renderQuestion(q) {
   const saved = state.answers[q.id];
   const isObjective = ["单选", "多选", "判断"].includes(q.type);
+  const isFill = q.type === "填空";
   return `
     <article class="card question-card" data-qid="${q.id}">
       <div class="question-head">
         <div>
-          <p class="eyebrow">${escapeHtml(q.id)}｜${escapeHtml(q.type)}｜${escapeHtml(q.module || "")}</p>
+          <p class="eyebrow">${escapeHtml(q.id)}｜${escapeHtml(q.type)}｜${escapeHtml(q.priority || "")}｜${escapeHtml(q.module || "")}</p>
           <h3>${escapeHtml(q.stem)}</h3>
         </div>
         ${saved ? `<span class="meta-chip ${saved.correct ? "" : "rose"}">${saved.correct ? "已掌握" : "需复盘"}</span>` : ""}
       </div>
-      ${isObjective ? renderObjective(q, saved) : renderWritten(q, saved)}
+      ${isObjective ? renderObjective(q, saved) : isFill ? renderFill(q, saved) : renderWritten(q, saved)}
       <p class="muted">来源：${escapeHtml(q.source || "")}</p>
     </article>
+  `;
+}
+
+function renderFill(q, saved) {
+  return `
+    <input class="fill-answer" type="text" autocomplete="off" placeholder="填写缺失的关键词或数字" value="${escapeHtml(saved?.text || "")}" ${saved?.locked ? "disabled" : ""} />
+    <div class="button-row" style="margin-top:10px">
+      <button class="primary submit-fill">提交</button>
+      <button class="secondary show-answer">显示答案</button>
+    </div>
+    ${saved?.locked || saved?.shown ? answerBox(q) : ""}
   `;
 }
 
@@ -323,7 +377,12 @@ function renderWritten(q, saved) {
 
 function answerBox(q) {
   const answerText = q.displayAnswer || q.answer || "";
-  return `<div class="answer-box"><strong>答案/参考：</strong>${escapeHtml(answerText)}<br><strong>解析：</strong>${escapeHtml(q.explanation || answerText || "")}</div>`;
+  const memory = q.memoryPoint ? `<br><strong>关键记忆句：</strong>${escapeHtml(q.memoryPoint)}` : "";
+  return `<div class="answer-box"><strong>答案/参考：</strong>${escapeHtml(answerText)}<br><strong>解析：</strong>${escapeHtml(q.explanation || answerText || "")}${memory}</div>`;
+}
+
+function normalizeFill(value) {
+  return String(value || "").toLowerCase().replace(/[\s，。；：、,.!?！？（）()《》“”"'`]/g, "");
 }
 
 function bindQuestionEvents() {
@@ -340,6 +399,15 @@ function bindQuestionEvents() {
       const answer = String(q.answer).replace(/[、，,]/g, "").split("").sort();
       const correct = selected.join("") === answer.join("");
       state.answers[q.id] = { selected, correct, locked: true };
+      saveState();
+      renderQuiz();
+    });
+    $(".submit-fill", card)?.addEventListener("click", () => {
+      const input = $(".fill-answer", card);
+      const text = input.value.trim();
+      const accepted = (q.acceptedAnswers || [q.answer]).map(normalizeFill);
+      const correct = accepted.includes(normalizeFill(text));
+      state.answers[q.id] = { text, correct, locked: true };
       saveState();
       renderQuiz();
     });

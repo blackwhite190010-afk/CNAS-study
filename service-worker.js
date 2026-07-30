@@ -1,4 +1,4 @@
-const CACHE_NAME = "cnas-study-v2-20260623";
+const CACHE_NAME = "cnas-study-v3-20260730";
 const ASSETS = [
   "./",
   "./index.html",
