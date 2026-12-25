@@ -16,7 +16,7 @@ const storage = (() => {
     };
   }
 })();
-const dataVersion = String(data.questionBankVersion || data.generatedAt || "unknown");
+const dataVersion = String(data.answerDataVersion || data.questionBankVersion || data.generatedAt || "unknown");
 if (storage.getItem("cnas.dataVersion") !== dataVersion) {
   storage.removeItem("cnas.answers");
   storage.setItem("cnas.dataVersion", dataVersion);
@@ -217,7 +217,7 @@ function renderPlan() {
   $("#view-plan").innerHTML = `
     <div class="card">
       <div class="segmented" aria-label="复习内容">
-        <button class="is-active" data-plan-mode="days">70天计划</button>
+        <button class="is-active" data-plan-mode="days">${data.days.length}天计划</button>
         <button data-plan-mode="focus">高概率考点</button>
       </div>
       <input class="search" id="planSearch" type="search" placeholder="搜索：CL01、校准、化学、报告、不符合项..." />
@@ -454,7 +454,7 @@ function renderMaterials() {
         ${m.reason ? `<p class="muted">${escapeHtml(m.reason)}</p>` : ""}
         <div class="material-links">
           ${(m.attachments || []).map(path => `<a href="../${encodeURI(path)}" target="_blank">${escapeHtml(path.split("/").pop())}</a>`).join("")}
-          ${m.sourceUrl ? `<a href="${escapeHtml(m.sourceUrl)}" target="_blank">CNAS官网来源页</a>` : ""}
+          ${m.sourceUrl ? `<a href="${escapeHtml(m.sourceUrl)}" target="_blank" rel="noopener">${escapeHtml(m.sourceLabel || "CNAS官网来源页")}</a>` : ""}
         </div>
       </article>
     `).join("") || `<div class="empty">没有匹配的资料。</div>`;
@@ -468,8 +468,7 @@ function renderStats() {
   const mastered = answered.filter(a => a.correct).length;
   const needReview = answered.filter(a => a.correct === false).length;
   const progress = Math.round(state.completed.size / data.days.length * 100);
-  const weekStats = Array.from({ length: 10 }, (_, i) => {
-    const week = i + 1;
+  const weekStats = [...new Set(data.days.map(d => d.week))].map(week => {
     const days = data.days.filter(d => d.week === week);
     const done = days.filter(d => state.completed.has(d.day)).length;
     return { week, title: data.weekLabels[String(week)], done, total: days.length };
